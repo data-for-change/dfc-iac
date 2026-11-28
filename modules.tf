@@ -1,5 +1,20 @@
+# Moving the dfc server's services to dfc2, one at a time (docs/DECOMMISSION_DFC.md).
+# Each flag points that service's DNS at dfc2 instead of dfc. All false = no change.
+# Flip ONE flag per PR, only after the runbook step that moves that service's data is done.
+locals {
+  moved_to_dfc2 = {
+    redash  = false # redash.<infrastructure root domain>
+    vault   = false # vault.<infrastructure root domain>
+    airflow = false # airflow.anyway.co.il + airflow-data.anyway.co.il
+    reports = false # reports.anyway.co.il
+    ws      = false # ws.anyway.co.il (looks unused, see the runbook)
+    oway    = false # oway.org.il + www.oway.org.il
+  }
+}
+
 module "anyway" {
   source = "./modules/anyway"
+  moved_to_dfc2 = local.moved_to_dfc2
   dfc_main_docker_hostname = module.dfc.main_docker_hostname
   dfc_main_docker_ip = module.dfc.main_docker_ip
   dfc2_main_docker_hostname = module.dfc2.main_docker_hostname
@@ -19,6 +34,8 @@ module "dfc2" {
   source = "./modules/dfc"
   infrastructure_root_domain = var.infrastructure_root_domain
   name_prefix = "dfc2-"
+  # explicit CNAMEs that override the dfc server's "*" wildcard record, for services moved to dfc2
+  extra_hostnames = [for name in ["redash", "vault"] : name if local.moved_to_dfc2[name]]
   vpc_id = "vpc-028a1b06928595f30"
   subnet_cidr = "172.31.48.0/20"
   security_group_id = "sg-00ae1cb00f5f12fe5"

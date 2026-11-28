@@ -187,6 +187,12 @@ def deploy_app(app_name, *args):
 
 def deploy_all_apps():
     for app_name in os.listdir(f'./apps-{ENV_NAME}'):
+        with open(f'./apps-{ENV_NAME}/{app_name}/compose.yaml') as f:
+            if yaml.safe_load(f).get('x-skip-deploy-all'):
+                # stateful apps moved from the dfc server: only deploy them one by one,
+                # following docs/DECOMMISSION_DFC.md, never by accident with an empty data dir
+                print(f'Skipping {app_name} (x-skip-deploy-all), deploy it explicitly with deploy_app')
+                continue
         deploy_app(app_name)
 
 

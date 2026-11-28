@@ -18,6 +18,15 @@ resource "cloudflare_record" "main_docker_target" {
   type    = "CNAME"
 }
 
+# explicit records win over the dfc server's "*" wildcard, so a service can move to this server
+resource "cloudflare_record" "extra_hostnames" {
+  for_each = toset(var.extra_hostnames)
+  zone_id = data.cloudflare_zone.infrastructure_root_domain.id
+  name    = each.value
+  value   = "${cloudflare_record.main_docker.name}.${data.cloudflare_zone.infrastructure_root_domain.name}"
+  type    = "CNAME"
+}
+
 output "main_docker_hostname" {
   value = "${cloudflare_record.main_docker.name}.${data.cloudflare_zone.infrastructure_root_domain.name}"
 }
