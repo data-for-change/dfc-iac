@@ -12,13 +12,18 @@ on:
         type: boolean
         default: false
       keep_recent_days:
-        description: Never delete dumps from the last N days
+        description: Never delete dumps from the last N days (minimum 1)
         required: true
         type: number
         default: 30
 
 permissions:
   contents: read
+
+# never run two cleanups at the same time
+concurrency:
+  group: thin-db-dumps
+  cancel-in-progress: false
 
 jobs:
   thin:
@@ -35,6 +40,11 @@ jobs:
           KEEP_RECENT_DAYS: ${{ inputs.keep_recent_days }}
         run: |
           set -euo pipefail
+
+          if ! [[ "$KEEP_RECENT_DAYS" =~ ^[0-9]+$ ]] || [ "$KEEP_RECENT_DAYS" -lt 1 ]; then
+            echo "keep_recent_days must be a whole number of at least 1, got: $KEEP_RECENT_DAYS"
+            exit 1
+          fi
 
           curl -fsSL https://raw.githubusercontent.com/OriHoch/uumpa-ci-toolbox/ad10e0f8f4bf0ab7ba04d777ee51dc49444d1c04/bin/github_actions_install.sh \
             | bash -s ad10e0f8f4bf0ab7ba04d777ee51dc49444d1c04 OriHoch/uumpa-ci-toolbox
