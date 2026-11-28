@@ -1,6 +1,9 @@
 name: dfc2 anyway CI
 on:
   push:
+    # only deploy from main: a push to any other branch must never deploy to the servers
+    branches:
+      - main
     paths:
       - '.github/workflows/anyway-dfc2.yml'
       - 'apps-dfc2/anyway/**'
