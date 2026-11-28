@@ -45,4 +45,15 @@ resource "aws_s3_bucket_lifecycle_configuration" "db_dumps" {
             days_after_initiation = 7
         }
     }
+
+    # in case versioning is enabled: remove delete markers left behind once all their versions are gone
+    # (can't be combined with expiration.days in the same rule)
+    rule {
+        id = "remove-expired-delete-markers"
+        status = "Enabled"
+        filter {}
+        expiration {
+            expired_object_delete_marker = true
+        }
+    }
 }

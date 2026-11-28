@@ -11,9 +11,12 @@ Dump keys look like YYYY-MM-DD_<series>, e.g.:
   2026-11-01_testing_anyway_partial.pgdump.gz  (a different series, with a file prefix)
 
 Each series is handled separately. A partial dump and its _partial_schema dump are one series,
-and a date only counts as complete for that series if all its parts exist and are non-empty.
-For each bucket, series and month, the script keeps the earliest complete date (or, if no date
-that month is complete, the earliest date, with a warning) and deletes the other dates.
+and a date only counts as complete for that series if all its parts exist and are non-empty
+(at least MIN_DUMP_SIZE bytes - a gzipped empty file is still a few dozen bytes).
+For each bucket, series and month, the script keeps the earliest complete date and deletes the
+other dates. If no date that month is complete, it keeps the date with the most non-empty parts
+(preferring one with a non-empty main part, then the earliest); if every date that month is
+empty, it keeps the whole month. Either way it prints a warning.
 
 It never touches:
   - files whose names don't start with a YYYY-MM-DD_ date
@@ -50,13 +53,21 @@ DATED_KEY_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})_(.+)$')
 SCHEMA_PART = '_partial_schema.'
 PARTIAL_PART = '_partial.'
 DELETE_BATCH_SIZE = 1000
+MIN_DUMP_SIZE = 1024
+
+
+class AwsError(Exception):
+    pass
 
 
 def aws(*args):
-    return subprocess.run(
-        ['aws', *args, '--output', 'json'],
-        check=True, capture_output=True, text=True,
-    ).stdout
+    try:
+        return subprocess.run(
+            ['aws', *args, '--output', 'json'],
+            check=True, capture_output=True, text=True,
+        ).stdout
+    except subprocess.CalledProcessError as e:
+        raise AwsError(f'aws {" ".join(args[:2])} failed (exit code {e.returncode}): {(e.stderr or "").strip()}')
 
 
 def list_objects(bucket):
@@ -102,25 +113,37 @@ def plan_bucket(bucket, cutoff_date):
     keep, delete, warnings, summary = [], [], [], []
     for series, months in sorted(tree.items()):
         expected_parts = series_parts[series]
-        kept_months = 0
+        incomplete_months, whole_months = [], []
         for month, dates in sorted(months.items()):
+            month_str = f'{month[0]}-{month[1]:02d}'
 
-            def is_complete(objs):
-                return {o['_part'] for o in objs if o['Size'] > 0} == expected_parts
+            def good_parts(dump_date):
+                return {o['_part'] for o in dates[dump_date] if o['Size'] >= MIN_DUMP_SIZE}
 
-            complete_dates = [d for d in sorted(dates) if is_complete(dates[d])]
+            complete_dates = [d for d in sorted(dates) if good_parts(d) == expected_parts]
             if complete_dates:
-                keep_date = complete_dates[0]
+                keep_dates = {complete_dates[0]}
             else:
-                keep_date = min(dates)
-                warnings.append(f'{series} {month[0]}-{month[1]:02d}: no complete dump, keeping {keep_date} anyway')
-            kept_months += 1
+                # no complete dump this month: keep the best one, never an all-empty one
+                best = max(sorted(dates), key=lambda d: (len(good_parts(d)), 'main' in good_parts(d), -d.toordinal()))
+                if good_parts(best):
+                    keep_dates = {best}
+                    incomplete_months.append(f'{month_str} (kept {best})')
+                else:
+                    keep_dates = set(dates)
+                    whole_months.append(month_str)
             for dump_date, objs in dates.items():
-                if dump_date == keep_date or dump_date >= cutoff_date:
+                if dump_date in keep_dates or dump_date >= cutoff_date:
                     keep.extend(objs)
                 else:
                     delete.extend(objs)
-        summary.append(f'{series}: {kept_months} months')
+        summary.append(f'{series}: {len(months)} months')
+        if incomplete_months:
+            warnings.append(f'{series}: no complete dump in {len(incomplete_months)} months, kept the most complete '
+                            f'one: {", ".join(incomplete_months)}')
+        if whole_months:
+            warnings.append(f'{series}: only empty dumps in {len(whole_months)} months, kept all of them: '
+                            f'{", ".join(whole_months)}')
     return keep, delete, warnings, summary
 
 
@@ -133,9 +156,9 @@ def delete_objects(bucket, objs):
             batch_file = f.name
         try:
             out = aws('s3api', 'delete-objects', '--bucket', bucket, '--delete', f'file://{batch_file}')
-        except subprocess.CalledProcessError as e:
-            raise Exception(f'delete batch {i // DELETE_BATCH_SIZE + 1} '
-                            f'({batch_objs[0]["Key"]} .. {batch_objs[-1]["Key"]}) failed: {e.stderr}')
+        except AwsError as e:
+            raise AwsError(f'delete batch {i // DELETE_BATCH_SIZE + 1} '
+                           f'({batch_objs[0]["Key"]} .. {batch_objs[-1]["Key"]}): {e}')
         finally:
             os.unlink(batch_file)
         errors = (json.loads(out).get('Errors') or []) if out.strip() else []
@@ -198,4 +221,8 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except AwsError as e:
+        print(f'\nERROR: {e}')
+        sys.exit(1)
