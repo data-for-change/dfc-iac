@@ -1,6 +1,9 @@
 name: anyway CI
 on:
   push:
+    # only deploy from main: a push to any other branch must never deploy to the servers
+    branches:
+      - main
     paths:
       - '.github/workflows/anyway.yml'
       - 'apps/anyway/**'
