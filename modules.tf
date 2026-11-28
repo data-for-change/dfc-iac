@@ -39,6 +39,10 @@ module "dfc2" {
   instance_type = "t3a.large"
   # explicit CNAMEs that override the dfc server's "*" wildcard record, for services moved to dfc2
   extra_hostnames = [for name in ["redash", "vault"] : name if local.moved_to_dfc2[name]]
+  # smaller data disk, see docs/DFC2_DATA_DISK.md for when and how. Both lines as below = no change.
+  # step 1: set new_data_volume_size (e.g. 250), step 3 (after the copy and a week of checks): keep_old_data_volume = false
+  new_data_volume_size = null
+  keep_old_data_volume = true
   vpc_id = "vpc-028a1b06928595f30"
   subnet_cidr = "172.31.48.0/20"
   security_group_id = "sg-00ae1cb00f5f12fe5"

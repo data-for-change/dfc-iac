@@ -43,6 +43,18 @@ variable "extra_hostnames" {
   description = "extra CNAMEs in the infrastructure root domain pointing to this server, e.g. vault"
 }
 
+variable "new_data_volume_size" {
+  type = number
+  default = null
+  description = "GB; when set, adds a second gp3 data disk (/dev/sdg) to migrate /data to, see docs/DFC2_DATA_DISK.md"
+}
+
+variable "keep_old_data_volume" {
+  type = bool
+  default = true
+  description = "set to false only after /data runs from the new disk, see docs/DFC2_DATA_DISK.md (destroys the old 500 GB disk)"
+}
+
 variable "instance_type" {
   type = string
   default = "m6a.large"

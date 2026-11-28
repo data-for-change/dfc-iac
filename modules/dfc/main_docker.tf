@@ -102,11 +102,29 @@ resource "aws_instance" "main_docker" {
   key_name = var.aws_default_ssh_key_name
 }
 
+# The data disk (/data). To move to a smaller disk, follow docs/DFC2_DATA_DISK.md:
+# new_data_volume_size adds a second disk next to this one, keep_old_data_volume = false removes this one.
 resource "aws_ebs_volume" "main_docker" {
+  count = var.keep_old_data_volume ? 1 : 0
   availability_zone = "eu-central-1b"
   size = 500
   tags = {
       Name = "${var.name_prefix}main-docker"
+  }
+  type = "gp3"
+}
+
+moved {
+  from = aws_ebs_volume.main_docker
+  to   = aws_ebs_volume.main_docker[0]
+}
+
+resource "aws_ebs_volume" "main_docker_data_v2" {
+  count = var.new_data_volume_size == null ? 0 : 1
+  availability_zone = "eu-central-1b"
+  size = var.new_data_volume_size
+  tags = {
+      Name = "${var.name_prefix}main-docker-data-v2"
   }
   type = "gp3"
 }
@@ -126,9 +144,22 @@ resource "aws_volume_attachment" "main_docker_root" {
 }
 
 resource "aws_volume_attachment" "main_docker" {
+  count = var.keep_old_data_volume ? 1 : 0
   device_name = "/dev/sdf"
   instance_id = aws_instance.main_docker.id
-  volume_id = aws_ebs_volume.main_docker.id
+  volume_id = aws_ebs_volume.main_docker[0].id
+}
+
+moved {
+  from = aws_volume_attachment.main_docker
+  to   = aws_volume_attachment.main_docker[0]
+}
+
+resource "aws_volume_attachment" "main_docker_data_v2" {
+  count = var.new_data_volume_size == null ? 0 : 1
+  device_name = "/dev/sdg"
+  instance_id = aws_instance.main_docker.id
+  volume_id = aws_ebs_volume.main_docker_data_v2[0].id
 }
 
 resource "aws_dlm_lifecycle_policy" "main_docker_backup" {
