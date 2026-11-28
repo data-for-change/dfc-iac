@@ -149,7 +149,7 @@ services:
 
   db-backup-cronjob:
     x-cronjob:
-      schedule: "10 0 * * *"
+      schedule: "10 0 1 * *"  # monthly, 1st of the month 00:10
     networks: [dfc]
     image: ${PIN_DB_BACKUP_IMAGE:-ghcr.io/hasadna/anyway/db_backup:latest}
     environment:
