@@ -42,6 +42,10 @@
    - expect **~15–60 minutes of downtime** for everything on dfc2, depending on the data size, and tell the team
 6. **A fresh snapshot** of the current data disk: EC2 → Volumes → `dfc2-main-docker` → Create snapshot.
 7. **#26's instance type** is applied already, or stays out of the plan (see step 1).
+8. **If the dfc shutdown (#28) has moved Vault and the Terraform state DB to dfc2,** the downtime (steps 2.4–2.8, including the reboot test) also takes them down:
+   - no `terraform` runs during the window
+   - all CI and deploys fail during the window, so re-run any red **anyway CI** / **dfc2 anyway CI** runs afterwards
+   - pause the **Monitor uptime** workflow (Actions → ⋯ → Disable workflow) so it doesn't open issues during the planned downtime, and enable it again afterwards
 
 ## Steps
 
@@ -100,9 +104,14 @@
   - the monthly backup ran (Monitor DB backups, #25)
   - `df -h /data` looks as expected
 - **Then:**
-  1. Take a final snapshot of the old disk.
-  2. Set `keep_old_data_volume = false` in `modules.tf`, in a PR.
-  3. Apply **only** the old disk:
+  1. Check that the old disk is **not mounted** anymore (it was unmounted in step 2.6, and its fstab line is commented out):
+     ```bash
+     bin/apps-dfc2.py ssh "lsblk -o NAME,SIZE,SERIAL,MOUNTPOINT; grep -v '^#' /etc/fstab"
+     ```
+     The 500 GB disk must have no mount point, and no active fstab line may refer to it.
+  2. Take a final snapshot of the old disk.
+  3. Set `keep_old_data_volume = false` in `modules.tf`, in a PR.
+  4. Apply **only** the old disk:
      ```bash
      terraform apply -target='module.dfc2.aws_volume_attachment.main_docker[0]' -target='module.dfc2.aws_ebs_volume.main_docker[0]'
      ```
