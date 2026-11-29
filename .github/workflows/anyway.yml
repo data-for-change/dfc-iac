@@ -8,9 +8,16 @@ on:
       - '.github/workflows/anyway.yml'
       - 'apps/anyway/**'
   workflow_dispatch:
-  
+
+# one deploy at a time per server: two pushes in a row must not run deploy_app concurrently
+concurrency:
+  group: deploy-anyway-dfc
+  cancel-in-progress: false
+
 jobs:
   anyway:
+    # only ever deploy main, also for manual runs ("Run workflow" on another branch does nothing)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     steps:
     - env:
