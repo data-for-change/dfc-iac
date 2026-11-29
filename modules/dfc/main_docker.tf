@@ -79,7 +79,8 @@ resource "aws_instance" "main_docker" {
   # burstable (t*) instances only: "unlimited" never throttles the CPU, but bills extra if it stays above
   # the baseline for long (watch the CPUSurplusCreditsCharged metric); "standard" throttles instead
   dynamic "credit_specification" {
-    for_each = substr(var.instance_type, 0, 1) == "t" ? [1] : []
+    # burstable families only: t2, t3, t3a, t4g... (not e.g. trn1)
+    for_each = can(regex("^t[0-9]", var.instance_type)) ? [1] : []
     content {
       cpu_credits = var.cpu_credits
     }
