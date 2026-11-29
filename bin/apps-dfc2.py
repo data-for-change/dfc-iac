@@ -73,7 +73,9 @@ def get_secret_value(value, key=None, app_name=None):
         return get_vault_kv_path(path)[key]
     elif value.startswith('server:'):
         _, path = value.split(":")
-        return ssh(f'sudo cat {path}', check_output=True).strip()
+        # ssh() uses `ssh -t`: from an interactive terminal the output comes back with \r\n line
+        # endings, which would corrupt multi-line values such as the Vault unseal keys
+        return ssh(f'sudo cat {path}', check_output=True).replace('\r', '').strip()
     else:
         return value
 

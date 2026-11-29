@@ -22,6 +22,8 @@ The one exception: merging it redeploys `apps-dfc2/anyway`, adding the extra hos
   Always apply with the exact `-target`s given below, and **read the plan before typing `yes`**. If it lists anything else, stop.
 - **Copy files only with the plain `ssh` functions below,** never with `bin/apps*.py ssh`. Those scripts run `ssh -t`, which turns `\n` into `\r\n`, and they print `OK` at the end, so copied files get corrupted. Check every copied file with `sha256sum` on both ends.
 - **One service per step.** Do the checks before moving on.
+- **Instance type (#26) and data disk (#29) changes go before Phase 1, or after the whole move.** Once Vault and the state DB run on dfc2, any stop/start of dfc2 also takes down Terraform's own backend in the middle of an apply. That can fail to save the state (`errored.tfstate`). If #26 is needed later, change the instance type by hand (stop, change type, start), then confirm `terraform plan` shows no change.
+- **Don't restart dfc2's traefik repeatedly before a DNS switch.** Each restart retries the certificate orders for names that still point at dfc, and Let's Encrypt allows only 5 failed validations per hostname per hour.
 
 ### Plain ssh helpers
 Run `bin/apps.py ssh true` and `bin/apps-dfc2.py ssh true` once first. That caches the key and hostnames in `/etc/dfc/docker`. Then:
@@ -66,12 +68,12 @@ Already on dfc2: `www.anyway.co.il`, `anyway.co.il`, `safety-data.anyway.co.il`.
    dfc 'docker stats --no-stream; sudo du -sh /data/vault /data/terraform-state-db /data/redash-postgres'
    ```
    Redash is the big one, about 1–1.5 GB of RAM with its workers.
-4. **dfc2's security group** (`sg-00ae1cb00f5f12fe5`) must allow 9001 for the state DB. Check it:
+4. **dfc2's security group** (`sg-00ae1cb00f5f12fe5`) must allow 9001 for the state DB. It's the **same** group as `module.dfc`'s (the CI plan shows the same ID), and it currently allows **9001 (Terraform state DB) and 9002 (anyway DB) from the whole internet (`0.0.0.0/0`)**. Consider restricting those two ports, e.g. to the people and CI that need them, before more services depend on dfc2; at least decide it consciously. Check it:
    ```bash
    aws ec2 describe-security-groups --region eu-central-1 --group-ids sg-00ae1cb00f5f12fe5 \
      --query 'SecurityGroups[].IpPermissions[].[FromPort,ToPort,IpRanges[].CidrIp]'
    ```
-   Also check whether it's the same group Terraform creates in `module.dfc` (`aws_security_group.default`). See Phase 4.
+   See Phase 4: this group and the VPC must be moved out of `module.dfc` before dfc is deleted.
 5. **GitHub secret `VAULT_ADDR`** (repo Settings → Secrets → Actions): it must be `https://vault.<root domain>`, not dfc's IP or a `docker-main` hostname. Otherwise all CI breaks when Vault moves. Fix it first if needed.
 6. **`backend-config` in Vault** (`kv/projects/iac/terraform`): note its host, port and `sslmode`. If `sslmode=verify-full`, the state DB certificate (`state_db_server.crt`) must match the **new** host name too.
 7. **Names served through dfc's `*` wildcard:** list everything in the root domain that resolves through it, for example `SELENIUM_URL` in Vault. Each one must move to dfc2 or get its own record before Phase 4.
@@ -249,7 +251,10 @@ echo | openssl s_client -connect HOSTNAME:443 -servername HOSTNAME 2>/dev/null |
    ```bash
    dfc2 'docker exec vault-vault-1 vault status --address=http://localhost:8200'
    ```
-   It must show `Sealed: false`.
+   It must show `Sealed: false`. If it's still sealed, unseal it by hand, entering the keys one at a time:
+   ```bash
+   dfc2 'docker exec -it vault-vault-1 vault operator unseal --address=http://localhost:8200'
+   ```
 5. DNS: set `vault = true` in `modules.tf`, then:
    ```bash
    terraform apply -target='module.dfc2.cloudflare_record.extra_hostnames["vault"]'
@@ -259,6 +264,7 @@ echo | openssl s_client -connect HOSTNAME:443 -servername HOSTNAME 2>/dev/null |
    - `vault status` against `https://vault.<root domain>` from your machine.
    - A UI login works.
    - Re-run one CI workflow, e.g. **Monitor DB backups**.
+   - **Re-run any deploy that failed while Vault was down.** The image-update automations may have pushed to `main` in the meantime, and their **anyway CI** / **dfc2 anyway CI** runs fail without Vault and are not retried. Check Actions for red runs since step 4.2 and re-run them. Otherwise the servers keep the old image tags. Also expect a **Monitor DB backups** issue from that window.
 
 **Rollback:** set `vault = false`, apply with the same target, then `dfc 'cd ~/apps/vault && docker compose start'`. dfc's Vault data is untouched as long as nothing was written on dfc2.
 
@@ -290,24 +296,17 @@ Removing `module "dfc"` destroys:
 - its Cloudflare records, **including the `*` wildcard**
 
 1. **Names on the wildcard:** every name from Phase 0.7 must already resolve elsewhere.
-2. **Shared network resources.** Two of `module.dfc`'s resources may also be used by dfc2:
-   - `module.dfc.aws_vpc.default[0]` (172.31.0.0/16): dfc2 uses `vpc-028a1b06928595f30`
-   - `module.dfc.aws_security_group.default[0]`, named `default`: dfc2 uses `sg-00ae1cb00f5f12fe5`
+2. **Shared network resources: moving them is REQUIRED.** The CI plan confirms that dfc2 uses `module.dfc`'s own VPC and security group:
+   - `module.dfc.aws_vpc.default[0]` is `vpc-028a1b06928595f30`, dfc2's `vpc_id`
+   - `module.dfc.aws_security_group.default[0]` is `sg-00ae1cb00f5f12fe5`, dfc2's `security_group_id`
 
-   Check whether they're the same:
-   ```bash
-   terraform state show 'module.dfc.aws_vpc.default[0]' | grep -E '^ *id '
-   ```
-   ```bash
-   terraform state show 'module.dfc.aws_security_group.default[0]' | grep -E '^ *id '
-   ```
-   If either matches dfc2's IDs, **move it out of the module before removing it**:
-   - Add root-level `aws_vpc.shared` / `aws_security_group.shared` with the same arguments.
+   Move **both together** out of the module before removing it. The security group's `vpc_id` refers to the VPC.
+   - Add root-level `aws_vpc.shared` and `aws_security_group.shared` with the same arguments as in `modules/dfc/main_docker.tf`.
    - Add `moved { from = module.dfc.aws_vpc.default[0]  to = aws_vpc.shared }`, and the same for the security group.
-   - Point `module "dfc2"` at them.
-   - `terraform plan` must show **moves, not destroys**, for them.
+   - Point `module "dfc2"`'s `vpc_id` / `security_group_id` at them instead of the hard-coded IDs.
+   - `terraform plan` must show **moves, and no create or destroy**, for both.
 
-   If you skip this, AWS would most likely refuse to delete a VPC or default security group that's still in use, so you'd get a failed, half-done apply. Don't rely on that.
+   If you skip this, AWS would most likely refuse to delete the in-use VPC and default security group, so you'd get a failed, half-done apply. Don't rely on that.
 3. **Inputs from `module.dfc`.** `module "anyway"` takes `dfc_main_docker_*`: point those at `module.dfc2`, and simplify `modules/anyway/dns.tf`.
 4. **Final snapshot of dfc's volumes.** Keep it for a few months; a snapshot costs much less than a volume.
 5. **Remove `module "dfc"`.** `terraform plan` must destroy **only** dfc's resources, plus anything already reviewed. Review it line by line, then apply.
