@@ -28,8 +28,11 @@ concurrency:
 jobs:
   thin:
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Thin DB dumps
         env:
           VAULT_CLI_VERSION: "1.10.4"
