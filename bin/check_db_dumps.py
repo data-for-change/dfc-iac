@@ -2,7 +2,8 @@
 """Check that the anyway DB backups are actually being created.
 
 For each dump bucket, finds the newest complete dump of each expected series and fails if it's
-older than --max-age-days (default 35: backups run monthly, on the 1st), or if there is none.
+older than --max-age-days (default 32: backups run monthly, on the 1st, so a missed backup is
+reported within ~3 days), or if there is none.
 
 A dump is complete when all its files exist and are at least 1 KB (a gzipped empty file is a few
 dozen bytes): a full dump is YYYY-MM-DD_anyway.pgdump.gz, a partial dump is
@@ -55,15 +56,15 @@ def newest_complete_dump(objects, required_files):
     files_by_date = {}
     for obj in objects:
         m = DATED_KEY_RE.match(obj['Key'])
-        if m and obj['Size'] >= MIN_DUMP_SIZE:
-            files_by_date.setdefault(m[1], set()).add(m[2])
+        if not m or obj['Size'] < MIN_DUMP_SIZE:
+            continue
+        try:
+            dump_date = datetime.date.fromisoformat(m[1])
+        except ValueError:
+            continue  # e.g. 2026-13-45_...: not a real date, ignore it
+        files_by_date.setdefault(dump_date, set()).add(m[2])
     complete = [d for d, files in files_by_date.items() if set(required_files) <= files]
-    if not complete:
-        return None
-    try:
-        return datetime.date.fromisoformat(max(complete))
-    except ValueError:
-        return None
+    return max(complete) if complete else None
 
 
 def check_bucket(bucket, kind, today, max_age_days):
@@ -85,7 +86,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--bucket', action='append', metavar='NAME:full|partial',
                         help='bucket to check and its kind (default: all dump buckets)')
-    parser.add_argument('--max-age-days', type=int, default=35)
+    parser.add_argument('--max-age-days', type=int, default=32)
     parser.add_argument('--problems-file', help='file to append the problems to (one markdown list item each)')
     args = parser.parse_args()
     buckets = dict(b.split(':', 1) for b in args.bucket) if args.bucket else BUCKETS

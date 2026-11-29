@@ -25,11 +25,13 @@ if [ "$STATUS" == "fail" ]; then
     exit 0
   fi
   gh label create "$LABEL" --color B60205 --description "Opened automatically by a monitoring workflow" --force >/dev/null
-  ARGS=(--title "$TITLE" --label "$LABEL" --body "$(printf '%s\n\nDetected at %s.\n%s\n\nThis issue closes automatically when the check passes again.' "$BODY" "$NOW" "${RUN_URL:+Workflow run: $RUN_URL}")")
+  ISSUE_URL="$(gh issue create --title "$TITLE" --label "$LABEL" --body "$(printf '%s\n\nDetected at %s.\n%s\n\nThis issue closes automatically when the check passes again.' "$BODY" "$NOW" "${RUN_URL:+Workflow run: $RUN_URL}")")"
+  echo "$ISSUE_URL"
+  # assign separately, so a wrong or unassignable name in MONITOR_ASSIGNEES can't stop the issue being created
   if [ -n "${MONITOR_ASSIGNEES:-}" ]; then
-    ARGS+=(--assignee "$MONITOR_ASSIGNEES")
+    gh issue edit "$ISSUE_URL" --add-assignee "$MONITOR_ASSIGNEES" \
+      || echo "WARNING: could not assign $MONITOR_ASSIGNEES to $ISSUE_URL (check the MONITOR_ASSIGNEES repo variable)"
   fi
-  gh issue create "${ARGS[@]}"
 elif [ "$STATUS" == "ok" ]; then
   if [ -n "$OPEN_ISSUE" ]; then
     gh issue close "$OPEN_ISSUE" --comment "Check is passing again at $NOW.${RUN_URL:+ Workflow run: $RUN_URL}"

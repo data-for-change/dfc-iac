@@ -1,7 +1,8 @@
 name: Monitor DB backups
 
 # Checks daily that the anyway DB backups are being created: the newest complete dump in each dump
-# bucket must be at most 35 days old (backups run monthly, on the 1st). Opens a GitHub issue
+# bucket must be at most 32 days old (backups run monthly, on the 1st, so a missed one is
+# reported within ~3 days). Opens a GitHub issue
 # (label monitor-db-backups) on a problem, and closes it when backups are fine again.
 # Uses the read-only db dumps reader users. When the dfc server is shut down, remove its buckets.
 
@@ -24,6 +25,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check DB backups
         id: check
         continue-on-error: true
@@ -71,6 +74,6 @@ jobs:
           if [ "${{ steps.check.outcome }}" == "success" ]; then
             bin/report_monitor_issue.sh monitor-db-backups ok "DB backup problem"
           else
+            # the GitHub issue is the alert: don't also fail the run
             bin/report_monitor_issue.sh monitor-db-backups fail "DB backup problem" "$(printf 'Problems found:\n\n%s\n\nIf the list is empty, the check itself failed (e.g. Vault or AWS login): see the workflow run.' "$PROBLEMS")"
-            exit 1
           fi

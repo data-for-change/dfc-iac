@@ -2,7 +2,9 @@
 """Check that the public sites respond. Replaces the Route53 health checks.
 
 Each URL is tried up to --attempts times, --retry-delay seconds apart, and only counts as down
-if every attempt fails (a non 2xx/3xx response, a timeout or a connection error).
+if every attempt fails (a non 2xx/3xx response, a timeout or a connection error). The URLs are
+checked in parallel, so with the defaults the whole check takes at most about 4*15 + 3*30 = 150s
+even if every site hangs.
 
 Prints one line per URL and exits with code 1 if any URL is down. With --github-output FILE,
 also writes `down=<markdown list of down URLs>` for the GitHub Actions workflow.
@@ -14,6 +16,7 @@ Usage:
 import sys
 import time
 import argparse
+import concurrent.futures
 import urllib.request
 import urllib.error
 
@@ -53,12 +56,14 @@ def main():
     parser.add_argument('--url', action='append', help='URL to check (default: the production sites)')
     parser.add_argument('--attempts', type=int, default=4)
     parser.add_argument('--retry-delay', type=int, default=30)
-    parser.add_argument('--timeout', type=int, default=30)
+    parser.add_argument('--timeout', type=int, default=15)
     parser.add_argument('--github-output', help='file to write the GitHub Actions step output to')
     args = parser.parse_args()
+    urls = args.url or URLS
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(urls)) as pool:
+        results = list(pool.map(lambda url: check(url, args.attempts, args.retry_delay, args.timeout), urls))
     down = []
-    for url in args.url or URLS:
-        ok, result = check(url, args.attempts, args.retry_delay, args.timeout)
+    for url, (ok, result) in zip(urls, results):
         print(f'{"UP  " if ok else "DOWN"} {url}: {result}')
         if not ok:
             down.append(f'- {url}: {result}')

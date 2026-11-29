@@ -23,9 +23,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check sites
         id: check
         continue-on-error: true
+        # the check itself takes at most ~150s; if it hangs anyway, the issue step below still runs
+        timeout-minutes: 5
         run: python3 bin/check_uptime.py --github-output "$GITHUB_OUTPUT"
       - name: Open or close the issue
         env:
@@ -37,6 +41,6 @@ jobs:
           if [ "${{ steps.check.outcome }}" == "success" ]; then
             bin/report_monitor_issue.sh monitor-uptime ok "Site down"
           else
-            bin/report_monitor_issue.sh monitor-uptime fail "Site down" "$(printf 'These sites are not responding:\n\n%s' "$DOWN")"
-            exit 1
+            # the GitHub issue is the alert: don't also fail the run, which would email on every run
+            bin/report_monitor_issue.sh monitor-uptime fail "Site down" "$(printf 'These sites are not responding:\n\n%s' "${DOWN:-(the check timed out or crashed, see the workflow run)}")"
           fi
