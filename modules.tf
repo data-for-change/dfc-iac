@@ -1,6 +1,7 @@
 # Moving the dfc server's services to dfc2, one at a time (docs/DECOMMISSION_DFC.md).
 # Each flag points that service's DNS at dfc2 instead of dfc. All false = no change.
-# Flip ONE flag per PR, only after the runbook step that moves that service's data is done.
+# Flip one runbook step's flags per PR, only after that step's data move is done, and apply ONLY the
+# -target addresses given in the runbook (never an untargeted apply or -target=module.anyway).
 locals {
   moved_to_dfc2 = {
     redash  = false # redash.<infrastructure root domain>

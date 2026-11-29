@@ -12,7 +12,7 @@ Hashicorp Vault is used for secure centralized secrets storage
   * same name as user
   * create
   * add alias
-    * name: same nams as user
+    * name: same name as user
     * auth backend: userpass
 * access -> groups -> admins -> edit group
   * member entity ids -> add the user
