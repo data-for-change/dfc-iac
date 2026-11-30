@@ -62,8 +62,10 @@ Type `yes` only if the plan says **`0 to add, 0 to change, 2 to destroy`**, and 
 - `module.dfc2.aws_volume_attachment.main_docker[0]`: the attachment
 - `module.dfc2.aws_ebs_volume.main_docker[0]`: the 500 GB disk, `vol-06379671cc3d0ac92`
 
-The plan also lists the 4 address moves (`has moved to …[0]`), for both dfc and dfc2. That's expected: dfc's disk only gets a new address.
+Both are marked `(moved from …)` and `(because index [0] is out of range for count)`.
+The plan also shows 2 lines `module.dfc.aws_ebs_volume.main_docker has moved to …[0]` and the same for `aws_volume_attachment`. That's expected: dfc's disk only gets a new address.
 **Nothing on `module.dfc` may be destroyed or changed.** If it is, type `no`.
+CI's plan for this change (run 46357405566) shows exactly this, plus the unrelated DKIM records and the root disk change.
 
 Check:
 ```bash
