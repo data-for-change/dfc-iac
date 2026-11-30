@@ -27,7 +27,7 @@ concurrency:
 jobs:
   keepalive:
     # forks with Actions enabled must not run this
-    if: github.repository == 'data-for-change/dfc-iac'
+    if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -37,6 +37,8 @@ jobs:
       - name: Re-enable workflows
         id: check
         continue-on-error: true
+        # leave time for the issue step, which a job timeout would cancel too
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -45,8 +47,12 @@ jobs:
           PROBLEMS_FILE="$RUNNER_TEMP/problems.md"
           : > "$PROBLEMS_FILE"
           FAILED=0
-          if ! WORKFLOWS="$(gh api "repos/$REPO/actions/workflows" --paginate \
-            --jq '.workflows[] | select(.state == "active" or .state == "disabled_inactivity") | select(.path | startswith("dynamic/") | not) | "\(.id) \(.state) \(.path)"')"; then
+          list_workflows() {
+            gh api "repos/$REPO/actions/workflows" --paginate \
+              --jq '.workflows[] | select(.state == "active" or .state == "disabled_inactivity") | select(.path | startswith("dynamic/") | not) | "\(.id) \(.state) \(.path)"'
+          }
+          # retry so a transient API error doesn't open an issue
+          if ! WORKFLOWS="$(list_workflows || { sleep 10; list_workflows; } || { sleep 30; list_workflows; })"; then
             echo "- could not list the workflows" >> "$PROBLEMS_FILE"
             FAILED=1
           fi
