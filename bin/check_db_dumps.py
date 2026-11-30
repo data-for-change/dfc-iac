@@ -2,8 +2,9 @@
 """Check that the anyway DB backups are actually being created.
 
 For each dump bucket, finds the newest complete dump of each expected series and fails if it's
-older than --max-age-days (default 32: backups run monthly, on the 1st, so a missed backup is
-reported within ~3 days), or if there is none.
+older than --max-age-days (default 32), or if there is none. Backups run monthly on the 1st, so from
+--monthly-due-day (default the 3rd) on, it also fails if there's no dump from the current month yet:
+a missed monthly backup is reported by the 3rd, even while older daily dumps are still recent.
 
 A dump is complete when all its files exist and are at least 1 KB (a gzipped empty file is a few
 dozen bytes): a full dump is YYYY-MM-DD_anyway.pgdump.gz, a partial dump is
@@ -48,7 +49,10 @@ def list_objects(bucket):
             check=True, capture_output=True, text=True,
         ).stdout
     except subprocess.CalledProcessError as e:
-        raise Exception(f'listing failed (exit code {e.returncode}): {(e.stderr or "").strip()}')
+        # only the AWS error code: the full message can include the IAM user ARN / account ID, and both
+        # the run log and the GitHub issue are public in this repo
+        m = re.search(r'An error occurred \((\w+)\)', e.stderr or '')
+        raise Exception(f'listing failed (exit code {e.returncode}, {m[1] if m else "see the run log for details"})')
     return (json.loads(out).get('Contents') or []) if out.strip() else []
 
 
@@ -67,7 +71,7 @@ def newest_complete_dump(objects, required_files):
     return max(complete) if complete else None
 
 
-def check_bucket(bucket, kind, today, max_age_days):
+def check_bucket(bucket, kind, today, max_age_days, monthly_due_day):
     """returns (ok, message)"""
     try:
         objects = list_objects(bucket)
@@ -79,6 +83,12 @@ def check_bucket(bucket, kind, today, max_age_days):
     age = (today - newest).days
     if age > max_age_days:
         return False, f'{bucket}: newest complete {kind} dump is from {newest}, {age} days ago (max {max_age_days})'
+    # backups run monthly on the 1st: from the due day on, this month's dump must exist, even if older
+    # (e.g. daily) dumps are still recent enough for the age check
+    month_start = today.replace(day=1)
+    if monthly_due_day and today.day >= monthly_due_day and newest < month_start:
+        return False, (f'{bucket}: no complete {kind} dump since {month_start} (the monthly backup on the 1st); '
+                       f'newest is from {newest}')
     return True, f'{bucket}: newest complete {kind} dump is from {newest}, {age} days ago'
 
 
@@ -87,6 +97,8 @@ def main():
     parser.add_argument('--bucket', action='append', metavar='NAME:full|partial',
                         help='bucket to check and its kind (default: all dump buckets)')
     parser.add_argument('--max-age-days', type=int, default=32)
+    parser.add_argument('--monthly-due-day', type=int, default=3,
+                        help="from this day of the month on, require a dump from this month (0 = don't check)")
     parser.add_argument('--problems-file', help='file to append the problems to (one markdown list item each)')
     args = parser.parse_args()
     buckets = dict(b.split(':', 1) for b in args.bucket) if args.bucket else BUCKETS
@@ -96,7 +108,7 @@ def main():
     today = datetime.date.today()
     problems = []
     for bucket, kind in buckets.items():
-        ok, message = check_bucket(bucket, kind, today, args.max_age_days)
+        ok, message = check_bucket(bucket, kind, today, args.max_age_days, args.monthly_due_day)
         print(f'{"OK     " if ok else "PROBLEM"} {message}')
         if not ok:
             problems.append(f'- {message}')

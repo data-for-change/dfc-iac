@@ -24,7 +24,9 @@ if [ "$STATUS" == "fail" ]; then
     echo "Issue #$OPEN_ISSUE is already open for $LABEL, not opening another one"
     exit 0
   fi
-  gh label create "$LABEL" --color B60205 --description "Opened automatically by a monitoring workflow" --force >/dev/null
+  # the label is only for filtering (e.g. the Slack subscription); never let it stop the issue
+  gh label create "$LABEL" --color B60205 --description "Opened automatically by a monitoring workflow" --force >/dev/null \
+    || echo "WARNING: could not create/update the $LABEL label"
   ISSUE_URL="$(gh issue create --title "$TITLE" --label "$LABEL" --body "$(printf '%s\n\nDetected at %s.\n%s\n\nThis issue closes automatically when the check passes again.' "$BODY" "$NOW" "${RUN_URL:+Workflow run: $RUN_URL}")")"
   echo "$ISSUE_URL"
   # assign separately, so a wrong or unassignable name in MONITOR_ASSIGNEES can't stop the issue being created

@@ -1,8 +1,8 @@
 name: Monitor DB backups
 
-# Checks daily that the anyway DB backups are being created: the newest complete dump in each dump
-# bucket must be at most 32 days old (backups run monthly, on the 1st, so a missed one is
-# reported within ~3 days). Opens a GitHub issue
+# Checks daily that the anyway DB backups are being created: each dump bucket needs a complete dump
+# at most 32 days old and, from the 3rd of the month on, one from the current month (backups run
+# monthly on the 1st, so a missed one is reported by the 3rd). Opens a GitHub issue
 # (label monitor-db-backups) on a problem, and closes it when backups are fine again.
 # Uses the read-only db dumps reader users. When the dfc server is shut down, remove its buckets.
 
@@ -52,8 +52,13 @@ jobs:
           for ENV in prod:dfc dfc2:dfc2; do
             VAULT_ENV="${ENV%%:*}"
             PREFIX="${ENV##*:}"
-            AWS_ACCESS_KEY_ID="$(vault kv get -field=access_key_id "kv/projects/anyway/$VAULT_ENV/aws_db_dumps_reader_user")"
-            AWS_SECRET_ACCESS_KEY="$(vault kv get -field=secret_access_key "kv/projects/anyway/$VAULT_ENV/aws_db_dumps_reader_user")"
+            # a Vault problem for one environment must not skip the other one
+            if ! AWS_ACCESS_KEY_ID="$(vault kv get -field=access_key_id "kv/projects/anyway/$VAULT_ENV/aws_db_dumps_reader_user")" \
+              || ! AWS_SECRET_ACCESS_KEY="$(vault kv get -field=secret_access_key "kv/projects/anyway/$VAULT_ENV/aws_db_dumps_reader_user")"; then
+              echo "- $PREFIX: could not read the dumps reader keys from Vault" >> "$PROBLEMS_FILE"
+              FAILED=1
+              continue
+            fi
             echo "::add-mask::$AWS_ACCESS_KEY_ID"
             echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
             export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
