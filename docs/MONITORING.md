@@ -31,14 +31,14 @@ Two GitHub Actions workflows replace the paid Route53 health checks. They're fre
    ```bash
    aws sns list-subscriptions-by-topic --region eu-central-1 --topic-arn "$(aws sns list-topics --region eu-central-1 --query "Topics[?ends_with(TopicArn, ':anyway-healthchecks')].TopicArn" --output text)"
    ```
-2. From an up-to-date `main`, with **Terraform 1.2.9** (the same version as CI):
+2. From an up-to-date `main`, with **Terraform 1.17.x** (the same version as CI, enforced by `required_version` in `main.tf`):
    ```bash
    git checkout main && git pull
    ```
    ```bash
    terraform version
    ```
-   It must say `Terraform v1.2.9`.
+   It must say `Terraform v1.17.x` (CI uses 1.17.2).
    ```bash
    terraform init -reconfigure "-backend-config=$(bin/get_backend_config.py)"
    ```

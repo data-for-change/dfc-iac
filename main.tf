@@ -1,4 +1,7 @@
 terraform {
+  # everyone (CI and local runs) must use the same minor version: an apply with a newer Terraform can
+  # write the shared state in a format an older one can't read. Upgrade CI (ci.yml) and this together.
+  required_version = "~> 1.17.2"
   backend "pg" {}
   required_providers {
     aws = {

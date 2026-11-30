@@ -12,7 +12,7 @@ jobs:
     - env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         VAULT_CLI_VERSION: "1.10.4"
-        TERRAFORM_VERSION: "1.2.9"
+        TERRAFORM_VERSION: "1.17.2"
         VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
         # python3 vault/create_policy.py readonly
         # python3 vault/create_approle.py terraform_readonly readonly
