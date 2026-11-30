@@ -2,7 +2,7 @@
 
 - **Saving:** about **$48/month** (500 GB of gp3 at ~$0.095/GB-month, eu-central-1, estimate).
 - **Downtime:** none. Nothing uses the disk.
-- **No snapshot needed:** the disk was never written (see below), so there's nothing to keep.
+- **Safety snapshot first:** the disk was never written (see below), but one snapshot before deleting it costs next to nothing (EBS snapshots only store written blocks) and makes the removal reversible. Delete the snapshot after a month.
 
 ## Why
 
@@ -16,12 +16,12 @@ The `dfc` module attaches a 500 GB data disk (`/dev/sdf`) to every server. On df
 | CloudWatch `VolumeWriteBytes`, daily, since it was created (2026-02-12) | 292 data points, **max 0.0 bytes**: never written |
 | `describe-volumes` | `vol-06379671cc3d0ac92`, created blank (no snapshot), not encrypted |
 
-Reads of the disk return random-looking bytes. EBS can return that for blocks that were never written, so it isn't data.
+**Unexplained:** reads of the disk return random-looking bytes, although a never-written EBS volume normally reads as zeros. With no filesystem signature, no user and 0 bytes written for its whole life, it's very unlikely to be data, but the snapshot in step 3 keeps it recoverable anyway, and its size answers the question: a snapshot of a never-written volume holds no blocks.
 
 ## The root disk stays 100 GB
 
 - It's 75% full (25 GB free): `/data` (~35 GB: the DB ~22 GB, Airflow logs ~13 GB) and Docker images (~34 GB). dfc-iac#37 trims the logs and old images, which should leave about 40 GB free.
-- **Grow it if free space falls under about 15 GB.** It can be done any time, without downtime: set `volume_size` in the `root_block_device` of `modules/dfc/main_docker.tf`, run a targeted apply on `module.dfc2.aws_instance.main_docker` (it must say `updated in-place`), then run `sudo growpart /dev/nvme0n1 1 && sudo resize2fs /dev/nvme0n1p1` on the server. EBS disks can't shrink, so a bigger size is permanent.
+- **Grow it if free space falls under about 15 GB.** It can be done any time, without downtime, once the steps below are done: set `volume_size` in the `root_block_device` of `modules/dfc/main_docker.tf`, run a targeted apply on `module.dfc2.aws_instance.main_docker` (it must say `updated in-place`), then run `sudo growpart /dev/nvme0n1 1 && sudo resize2fs /dev/nvme0n1p1` on the server. EBS disks can't shrink, so a bigger size is permanent.
 - Check free space:
   ```bash
   bin/apps-dfc2.py ssh "df -h /"
@@ -52,15 +52,34 @@ terraform init -reconfigure "-backend-config=$(bin/get_backend_config.py)"
 ```bash
 eval "$(bin/get_secret_envvars.py)"
 ```
+Both helpers need `VAULT_ADDR` and `VAULT_TOKEN` exported, as in the README.
 
-**2. Check, once more, that the disk is unused** (read-only). All sections must be empty and `writes: 0`:
+**2. Check, once more, that the disk is unused** (read-only):
 ```bash
-bin/apps-dfc2.py ssh "lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT /dev/nvme1n1; grep -E 'nvme1n1|sdf' /etc/fstab; sudo fuser -vm /dev/nvme1n1 2>&1; ls /sys/block/nvme1n1/holders/; awk '{print \"writes:\",\$7}' /sys/block/nvme1n1/stat"
+bin/apps-dfc2.py ssh "lsblk -o NAME,SIZE,SERIAL,FSTYPE,MOUNTPOINT /dev/nvme1n1; grep -E 'nvme1n1|sdf' /etc/fstab; sudo fuser -vm /dev/nvme1n1 2>&1; ls /sys/block/nvme1n1/holders/; awk '{print \"writes:\",\$7}' /sys/block/nvme1n1/stat"
+```
+It must show:
+- the `nvme1n1` row with `SERIAL` **`vol06379671cc3d0ac92`** (NVMe names can change order, the serial can't), and empty `FSTYPE` and `MOUNTPOINT`
+- nothing from `grep`, `fuser` and `holders`
+- `writes: 0`
+
+**3. Snapshot, then remove the disk.**
+
+Safety snapshot (AWS CLI), and wait until it's `completed`:
+```bash
+aws ec2 create-snapshot --region eu-central-1 --volume-id vol-06379671cc3d0ac92 --description "dfc2 unused data disk, before removal (dfc-iac#39)" --query SnapshotId --output text
+```
+```bash
+aws ec2 describe-snapshots --region eu-central-1 --snapshot-ids SNAPSHOT_ID --query 'Snapshots[0].[State,Progress]' --output text
+```
+Optional: how many blocks it holds. `0` (no `Blocks`) confirms the disk was never written:
+```bash
+aws ebs list-snapshot-blocks --region eu-central-1 --snapshot-id SNAPSHOT_ID --max-results 10 --query 'length(Blocks)'
 ```
 
-**3. Remove the disk.**
+Then the apply. **All 4 targets are needed:** Terraform refuses a targeted plan that leaves out pending `moved` instances, and dfc's 2 moves are part of this change:
 ```bash
-terraform apply -target=module.dfc2.aws_volume_attachment.main_docker -target=module.dfc2.aws_ebs_volume.main_docker
+terraform apply -target=module.dfc2.aws_volume_attachment.main_docker -target=module.dfc2.aws_ebs_volume.main_docker -target=module.dfc.aws_volume_attachment.main_docker -target=module.dfc.aws_ebs_volume.main_docker
 ```
 Type `yes` only if the plan says **`0 to add, 0 to change, 2 to destroy`**, and the 2 are:
 - `module.dfc2.aws_volume_attachment.main_docker[0]`: the attachment
@@ -68,7 +87,8 @@ Type `yes` only if the plan says **`0 to add, 0 to change, 2 to destroy`**, and 
 
 Both are marked `(moved from …)` and `(because index [0] is out of range for count)`.
 The plan also shows 2 lines `module.dfc.aws_ebs_volume.main_docker has moved to …[0]` and the same for `aws_volume_attachment`. That's expected: dfc's disk only gets a new address.
-**Nothing on `module.dfc` may be destroyed or changed.** If it is, type `no`.
+**Nothing on `module.dfc` may be destroyed or changed.** If it is, type `no`. The dfc targets also pull in dfc's instance, network and data disk as dependencies; CI's plan shows no changes on any of them.
+A `Changes to Outputs: - anyway_healthchecks_alarms` line may appear: that's an old output left in the state, harmless.
 
 **4. Check:**
 ```bash
@@ -76,6 +96,8 @@ bin/apps-dfc2.py ssh "lsblk -o NAME,SIZE,MOUNTPOINT; df -h /"
 ```
 The 500 G disk is gone, and `/` is unchanged.
 Then Actions → **Monitor uptime** → Run workflow. It must pass.
+A plain `terraform plan` (no apply) must now show only the 3 DKIM records, and no moves.
 
 ## Rolling back
-Nothing to roll back, since the disk held no data. If a data disk is ever needed on dfc2, change the `count` back.
+- **The disk:** create a volume from the safety snapshot. If a data disk is ever needed on dfc2, change the `count` back.
+- **Cleanup:** delete the safety snapshot after a month. The DLM backup policy's older snapshots of this disk go away by themselves with its next monthly rotation (`retain count = 1`).
