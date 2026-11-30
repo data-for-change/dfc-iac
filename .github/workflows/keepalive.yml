@@ -1,0 +1,32 @@
+name: Keep scheduled workflows alive
+
+# GitHub disables scheduled workflows in a public repo after 60 days without commits. Monthly,
+# this re-enables every workflow that is active or was disabled for inactivity, which resets that
+# timer without a commit (a commit would need a PR, since main is protected). Workflows someone
+# disabled on purpose (disabled_manually) are left alone. This workflow re-enables itself too.
+
+on:
+  schedule:
+    - cron: "23 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Re-enable workflows
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/actions/workflows" --paginate \
+            --jq '.workflows[] | select(.state == "active" or .state == "disabled_inactivity") | "\(.id) \(.state) \(.path)"' |
+          while read -r id state path; do
+            gh api -X PUT "repos/$REPO/actions/workflows/$id/enable" >/dev/null
+            echo "enabled $path (was $state)"
+          done
