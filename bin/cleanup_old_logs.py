@@ -4,7 +4,12 @@ import shutil
 import datetime
 
 
-TTL_DAYS = 120
+# task logs (logs/dag_id=...): 60 days is enough to debug past runs
+TTL_DAYS = 60
+# logs/scheduler holds the scheduler's DAG-file parsing logs: rewritten every ~30 seconds, almost pure
+# noise, and on dfc2 the biggest part of the Airflow logs (6.4 GB of 13 GB in 2026-11)
+SCHEDULER_TTL_DAYS = 7
+# (logs/dag_processor_manager needs nothing: Airflow rotates it at 100 MB and keeps 5 old copies)
 LOG_PATH_PREFIXES = [
     'airflow:logs'
 ]
@@ -57,10 +62,15 @@ def find_log_paths(root_path, log_path_prefixes):
 
 def main(path, *args):
     dry_run = '--dry-run' in args
-    cutoff_date = datetime.datetime.now() - datetime.timedelta(days=TTL_DAYS)
-    print(f'Cleaning up logs older than {cutoff_date}')
+    now = datetime.datetime.now()
+    cutoff_date = now - datetime.timedelta(days=TTL_DAYS)
+    scheduler_cutoff_date = now - datetime.timedelta(days=SCHEDULER_TTL_DAYS)
+    print(f'Cleaning up logs older than {cutoff_date}, scheduler logs older than {scheduler_cutoff_date}')
     for logs_path in find_log_paths(path, LOG_PATH_PREFIXES):
         print(f'Cleaning up logs in {logs_path}')
+        scheduler_path = os.path.join(logs_path, 'scheduler')
+        if os.path.isdir(scheduler_path):
+            delete_old_files(scheduler_path, scheduler_cutoff_date, dry_run=dry_run)
         delete_old_files(logs_path, cutoff_date, dry_run=dry_run)
 
 

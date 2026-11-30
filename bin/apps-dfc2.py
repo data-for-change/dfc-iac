@@ -209,6 +209,10 @@ def deploy_cleanup_old_logs_cronjob():
     ssh('''
         sudo rm -f /etc/cron.d/cleanup-old-logs
         echo "0 0 * * * root python3 /home/ubuntu/cleanup_old_logs.py /data" | sudo tee /etc/cron.d/cleanup-old-logs
+        # weekly (Wednesday 03:30, away from the weekend DAGs and the backups): remove images no container uses that were created
+        # over 30 days ago. This includes the images of "docker compose run --rm" cronjobs (db-backup-cronjob, selenium cleanup):
+        # compose pulls them again on their next run. The result goes to syslog (journalctl -t docker-prune).
+        echo "30 3 * * 3 root docker image prune -a -f --filter until=720h 2>&1 | logger -t docker-prune" | sudo tee -a /etc/cron.d/cleanup-old-logs
     ''')
 
 
