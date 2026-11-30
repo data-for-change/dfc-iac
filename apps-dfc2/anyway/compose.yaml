@@ -155,7 +155,11 @@ services:
       - "traefik.http.routers.anyway-www.tls=true"
       - "traefik.http.routers.anyway-www.tls.certresolver=dfc"
       - "traefik.http.routers.anyway-www.middlewares=anyway-www-to-apex"
-      - "traefik.http.routers.anyway-www-api.rule=Host(`www.anyway.co.il`) && (PathPrefix(`/api/`) || PathPrefix(`/authorize/`) || PathPrefix(`/callback/`) || PathPrefix(`/user/`) || Path(`/logout`))"
+      # API and login requests to www.anyway.co.il are served directly instead of being redirected to
+      # anyway.co.il: a redirect breaks POSTs, OAuth callbacks and cookie (credentials) requests.
+      # /authorize/, /callback/, /user/, /logout: anyway login. /sd-*: safety-data login (safety-data-client
+      # calls ${apiUrl}/sd-authorize/google, /sd-user/... with credentials). Everything else still redirects.
+      - "traefik.http.routers.anyway-www-api.rule=Host(`www.anyway.co.il`) && (PathPrefix(`/api/`) || PathPrefix(`/authorize/`) || PathPrefix(`/callback/`) || PathPrefix(`/user/`) || Path(`/logout`) || PathPrefix(`/sd-authorize/`) || PathPrefix(`/sd-callback/`) || PathPrefix(`/sd-user/`))"
       - "traefik.http.routers.anyway-www-api.priority=100"
       - "traefik.http.routers.anyway-www-api.service=anyway-nginx"
       - "traefik.http.routers.anyway-www-api.tls=true"
