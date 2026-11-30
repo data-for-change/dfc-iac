@@ -75,7 +75,16 @@ resource "aws_eip_association" "main_docker" {
 resource "aws_instance" "main_docker" {
   ami = "ami-0faab6bdbac9486fb"
   availability_zone = "eu-central-1b"
-  instance_type = "m6a.large"
+  instance_type = var.instance_type
+  # burstable (t*) instances only: "unlimited" never throttles the CPU, but bills extra if it stays above
+  # the baseline for long (watch the CPUSurplusCreditsCharged metric); "standard" throttles instead
+  dynamic "credit_specification" {
+    # burstable families only: t2, t3, t3a, t4g... (not e.g. trn1)
+    for_each = can(regex("^t[0-9]", var.instance_type)) ? [1] : []
+    content {
+      cpu_credits = var.cpu_credits
+    }
+  }
   vpc_security_group_ids = [
     var.name_prefix == "" ? aws_security_group.default[0].id : var.security_group_id
   ]

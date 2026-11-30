@@ -35,6 +35,8 @@ module "dfc2" {
   source = "./modules/dfc"
   infrastructure_root_domain = var.infrastructure_root_domain
   name_prefix = "dfc2-"
+  # was m6a.large (2 vCPU, 8 GiB); see the merge conditions in the PR that changed this
+  instance_type = "t3a.large"
   # explicit CNAMEs that override the dfc server's "*" wildcard record, for services moved to dfc2
   extra_hostnames = [for name in ["redash", "vault"] : name if local.moved_to_dfc2[name]]
   vpc_id = "vpc-028a1b06928595f30"
