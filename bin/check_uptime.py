@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the public sites respond. Replaces the Route53 health checks.
+"""Check that the public sites respond. Replaces the Route53 health checks (and also covers safety-data).
 
 Each URL is tried up to --attempts times, --retry-delay seconds apart, and only counts as down
 if every attempt fails (a non 2xx/3xx response, a timeout or a connection error). The URLs are
@@ -25,6 +25,7 @@ URLS = [
     'https://www.anyway.co.il/',
     'https://www.oway.org.il/',
     'https://airflow.anyway.co.il/health',
+    'https://safety-data.anyway.co.il/',
 ]
 
 

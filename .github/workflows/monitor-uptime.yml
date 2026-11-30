@@ -1,12 +1,13 @@
 name: Monitor uptime
 
-# Replaces the Route53 health checks: checks the public sites every 10 minutes and opens a GitHub
+# Replaces the Route53 health checks: checks the public sites every 5 minutes (GitHub's shortest
+# schedule; scheduled runs can start a few minutes late) and opens a GitHub
 # issue (label monitor-uptime) when one is down, closing it when it's back up.
 # Watch this repo, or set the MONITOR_ASSIGNEES repository variable, to be notified.
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
