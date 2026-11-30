@@ -4,7 +4,7 @@ import shutil
 import datetime
 
 
-TTL_DAYS = 120
+TTL_DAYS = 30
 LOG_PATH_PREFIXES = [
     'airflow:logs'
 ]

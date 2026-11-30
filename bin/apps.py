@@ -207,6 +207,8 @@ def deploy_cleanup_old_logs_cronjob():
     ssh('''
         sudo rm -f /etc/cron.d/cleanup-old-logs
         echo "0 0 * * * root python3 /home/ubuntu/cleanup_old_logs.py /data" | sudo tee /etc/cron.d/cleanup-old-logs
+        # weekly (Wednesday 03:30, away from the weekend DAGs and the backups): remove images no container uses that were created over 30 days ago (older ones can be pulled again from ghcr.io)
+        echo "30 3 * * 3 root docker image prune -a -f --filter until=720h > /dev/null" | sudo tee -a /etc/cron.d/cleanup-old-logs
     ''')
 
 
