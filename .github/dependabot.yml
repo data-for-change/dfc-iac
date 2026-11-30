@@ -1,0 +1,10 @@
+# Keeps the GitHub Actions in .github/workflows up to date, including their pinned commit SHAs.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns: ["*"]
