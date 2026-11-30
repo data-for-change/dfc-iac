@@ -1,0 +1,84 @@
+name: Monitor DB backups
+
+# Checks daily that the anyway DB backups are being created: each dump bucket needs a complete dump
+# at most 32 days old and, from the 3rd of the month on, one from the current month (backups run
+# monthly on the 1st, so a missed one is reported by the 3rd). Opens a GitHub issue
+# (label monitor-db-backups) on a problem, and closes it when backups are fine again.
+# Uses the read-only db dumps reader users. When the dfc server is shut down, remove its buckets.
+
+on:
+  schedule:
+    - cron: "37 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor-db-backups
+  cancel-in-progress: false
+
+jobs:
+  db-backups:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check DB backups
+        id: check
+        continue-on-error: true
+        env:
+          VAULT_CLI_VERSION: "1.10.4"
+          VAULT_ADDR: ${{ secrets.VAULT_ADDR }}
+          VAULT_ROLE_ID: ${{ secrets.VAULT_ROLE_ID }}
+          VAULT_SECRET_ID: ${{ secrets.VAULT_SECRET_ID }}
+        run: |
+          set -euo pipefail
+
+          curl -fsSL https://raw.githubusercontent.com/OriHoch/uumpa-ci-toolbox/ad10e0f8f4bf0ab7ba04d777ee51dc49444d1c04/bin/github_actions_install.sh \
+            | bash -s ad10e0f8f4bf0ab7ba04d777ee51dc49444d1c04 OriHoch/uumpa-ci-toolbox
+
+          uci vault install --version "$VAULT_CLI_VERSION"
+          export VAULT_TOKEN="$(uci vault approle-login "$VAULT_ROLE_ID" "$VAULT_SECRET_ID")"
+          export AWS_DEFAULT_REGION=eu-central-1
+
+          FAILED=0
+          PROBLEMS_FILE="$RUNNER_TEMP/problems.md"
+          : > "$PROBLEMS_FILE"
+          # each environment's reader user can only list its own buckets
+          for ENV in prod:dfc dfc2:dfc2; do
+            VAULT_ENV="${ENV%%:*}"
+            PREFIX="${ENV##*:}"
+            # a Vault problem for one environment must not skip the other one
+            if ! AWS_ACCESS_KEY_ID="$(vault kv get -field=access_key_id "kv/projects/anyway/$VAULT_ENV/aws_db_dumps_reader_user")" \
+              || ! AWS_SECRET_ACCESS_KEY="$(vault kv get -field=secret_access_key "kv/projects/anyway/$VAULT_ENV/aws_db_dumps_reader_user")"; then
+              echo "- $PREFIX: could not read the dumps reader keys from Vault" >> "$PROBLEMS_FILE"
+              FAILED=1
+              continue
+            fi
+            echo "::add-mask::$AWS_ACCESS_KEY_ID"
+            echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
+            export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            python3 bin/check_db_dumps.py \
+              --bucket "$PREFIX-anyway-full-db-dumps:full" \
+              --bucket "$PREFIX-anyway-partial-db-dumps:partial" \
+              --problems-file "$PROBLEMS_FILE" || FAILED=1
+          done
+          { echo 'problems<<EOF'; cat "$PROBLEMS_FILE"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+          exit $FAILED
+      - name: Open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONITOR_ASSIGNEES: ${{ vars.MONITOR_ASSIGNEES }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+        run: |
+          if [ "${{ steps.check.outcome }}" == "success" ]; then
+            bin/report_monitor_issue.sh monitor-db-backups ok "DB backup problem"
+          else
+            # the GitHub issue is the alert: don't also fail the run
+            bin/report_monitor_issue.sh monitor-db-backups fail "DB backup problem" "$(printf 'Problems found:\n\n%s\n\nIf the list is empty, the check itself failed (e.g. Vault or AWS login): see the workflow run.' "$PROBLEMS")"
+          fi

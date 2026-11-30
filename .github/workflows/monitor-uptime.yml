@@ -1,0 +1,47 @@
+name: Monitor uptime
+
+# Replaces the Route53 health checks: checks the public sites every 5 minutes (GitHub's shortest
+# schedule; scheduled runs can start a few minutes late) and opens a GitHub
+# issue (label monitor-uptime) when one is down, closing it when it's back up.
+# Watch this repo, or set the MONITOR_ASSIGNEES repository variable, to be notified.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor-uptime
+  cancel-in-progress: false
+
+jobs:
+  uptime:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check sites
+        id: check
+        continue-on-error: true
+        # the check itself takes at most ~150s; if it hangs anyway, the issue step below still runs
+        timeout-minutes: 5
+        run: python3 bin/check_uptime.py --github-output "$GITHUB_OUTPUT"
+      - name: Open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONITOR_ASSIGNEES: ${{ vars.MONITOR_ASSIGNEES }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DOWN: ${{ steps.check.outputs.down }}
+        run: |
+          if [ "${{ steps.check.outcome }}" == "success" ]; then
+            bin/report_monitor_issue.sh monitor-uptime ok "Site down"
+          else
+            # the GitHub issue is the alert: don't also fail the run, which would email on every run
+            bin/report_monitor_issue.sh monitor-uptime fail "Site down" "$(printf 'These sites are not responding:\n\n%s' "${DOWN:-(the check timed out or crashed, see the workflow run)}")"
+          fi
