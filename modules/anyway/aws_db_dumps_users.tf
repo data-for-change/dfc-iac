@@ -159,6 +159,10 @@ EOF
 
 resource "aws_iam_user" "dfc2_db_dumps_reader" {
     name = "dfc2-anyway-db-dumps-reader"
+    lifecycle {
+        # its tags were added by hand in AWS (a note about whose access keys these are); keep them
+        ignore_changes = [tags, tags_all]
+    }
 }
 
 resource "null_resource" "dfc2_aws_db_dumps_reader_keys_vault" {
@@ -185,6 +189,7 @@ resource "aws_iam_user_policy" "dfc2_db_dumps_reader" {
                 "s3:HeadObject"
             ],
             "Resource": [
+                "arn:aws:s3:::${aws_s3_bucket.bucket["dfc-anyway-cbs"].id}",
                 "arn:aws:s3:::${aws_s3_bucket.bucket["dfc2-anyway-full-db-dumps"].id}",
                 "arn:aws:s3:::${aws_s3_bucket.bucket["dfc2-anyway-full-db-dumps"].id}/*",
                 "arn:aws:s3:::${aws_s3_bucket.bucket["dfc2-anyway-partial-db-dumps"].id}",
