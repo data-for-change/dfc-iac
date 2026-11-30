@@ -11,15 +11,15 @@ locals {
     "ws" = local.k8s_dns_record
     "qpixbm5opqtcsv64uhbfd476sbxca6wd._domainkey" = {
       type    = "CNAME"
-      records = ["qpixbm5opqtcsv64uhbfd476sbxca6wd.dkim.amazonses.com."]
+      records = ["qpixbm5opqtcsv64uhbfd476sbxca6wd.dkim.amazonses.com"]
     }
     "uu4k534e6aixnupykf5u3zjmbwd6s2cx._domainkey" = {
       type    = "CNAME"
-      records = ["uu4k534e6aixnupykf5u3zjmbwd6s2cx.dkim.amazonses.com."]
+      records = ["uu4k534e6aixnupykf5u3zjmbwd6s2cx.dkim.amazonses.com"]
     }
     "lojh3b5ywy5hrtpf7fgln4b4t5doqosn._domainkey" = {
       type    = "CNAME"
-      records = ["lojh3b5ywy5hrtpf7fgln4b4t5doqosn.dkim.amazonses.com."]
+      records = ["lojh3b5ywy5hrtpf7fgln4b4t5doqosn.dkim.amazonses.com"]
     }
   }
   oway_org_il_dns_records = {
@@ -44,7 +44,9 @@ resource "aws_route53_record" "anyway_co_il" {
   type = each.value.type
   name = "${each.key}.${data.aws_route53_zone.anyway_co_il.name}"
   records = each.value.records
-  ttl = "300"
+  # the SES DKIM records exist in Route53 with TTL 1800 and no trailing dot; match them,
+  # so the plan stays clean without touching the live email-signing DNS
+  ttl = endswith(each.key, "._domainkey") ? "1800" : "300"
 }
 
 resource "aws_route53_record" "anyway_co_il_root" {
