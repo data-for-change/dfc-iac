@@ -87,8 +87,7 @@ resource "aws_instance" "main_docker" {
     for_each = var.name_prefix == "" ? [] : [1]
     content {
       volume_type = "gp3"
-      # dfc2's root disk also holds /data and the Docker images; grown in place, without a restart (docs/DFC2_DISKS.md)
-      volume_size = 150
+      volume_size = 100
     }
   }
   key_name = var.aws_default_ssh_key_name
