@@ -87,13 +87,17 @@ resource "aws_instance" "main_docker" {
     for_each = var.name_prefix == "" ? [] : [1]
     content {
       volume_type = "gp3"
-      volume_size = 100
+      # dfc2's root disk also holds /data and the Docker images; grown in place, without a restart (docs/DFC2_DISKS.md)
+      volume_size = 150
     }
   }
   key_name = var.aws_default_ssh_key_name
 }
 
+# the /data disk, only on dfc: dfc2 keeps /data on its root disk, and its data disk was never used
+# (never formatted or mounted, 0 bytes written since it was created), so it's removed (docs/DFC2_DISKS.md)
 resource "aws_ebs_volume" "main_docker" {
+  count = var.name_prefix == "" ? 1 : 0
   availability_zone = "eu-central-1b"
   size = 500
   tags = {
@@ -117,9 +121,21 @@ resource "aws_volume_attachment" "main_docker_root" {
 }
 
 resource "aws_volume_attachment" "main_docker" {
+  count = var.name_prefix == "" ? 1 : 0
   device_name = "/dev/sdf"
   instance_id = aws_instance.main_docker.id
-  volume_id = aws_ebs_volume.main_docker.id
+  volume_id = aws_ebs_volume.main_docker[0].id
+}
+
+# the disk and its attachment got a count: keep dfc's existing ones (at [0]) instead of recreating them
+moved {
+  from = aws_ebs_volume.main_docker
+  to   = aws_ebs_volume.main_docker[0]
+}
+
+moved {
+  from = aws_volume_attachment.main_docker
+  to   = aws_volume_attachment.main_docker[0]
 }
 
 resource "aws_dlm_lifecycle_policy" "main_docker_backup" {
