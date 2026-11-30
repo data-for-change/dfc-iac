@@ -1,20 +1,18 @@
 name: Keep scheduled workflows alive
 
 # GitHub disables scheduled workflows in a public repo after 60 days without commits, and a
-# disabled workflow stays disabled even after new commits arrive. This re-enables every workflow
-# that is active or was disabled for inactivity (re-enabling resets the inactivity timer without
-# a commit, which would need a PR since main is protected). Workflows someone disabled on purpose
-# (disabled_manually) and GitHub-managed ones (dynamic/...) are left alone.
-# Runs monthly and on every push to main: if the monthly run itself ever gets disabled, the next
-# push (e.g. an automatic deploy commit) turns everything back on. Opens a GitHub issue
-# (label monitor-keepalive) when a workflow can't be re-enabled, and closes it once that works again.
+# disabled workflow stays disabled even after new commits arrive. Weekly, this re-enables every
+# workflow that is active or was disabled for inactivity (re-enabling resets the inactivity timer
+# without a commit, which would need a PR since main is protected). Workflows someone disabled on
+# purpose (disabled_manually) and GitHub-managed ones (dynamic/...) are left alone.
+# Weekly rather than monthly so a dropped or failed run still leaves weeks of margin. If this
+# workflow itself ever gets disabled, nothing triggers it (not even a push), so re-enable it by hand
+# in the Actions tab. Opens a GitHub issue (label monitor-keepalive) when a workflow can't be
+# re-enabled, and closes it once that works again.
 
 on:
   schedule:
-    - cron: "23 5 1 * *"
-  push:
-    branches:
-      - main
+    - cron: "23 5 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -28,8 +26,10 @@ concurrency:
 
 jobs:
   keepalive:
+    # forks with Actions enabled must not run this
+    if: github.repository == 'data-for-change/dfc-iac'
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -53,7 +53,10 @@ jobs:
           # one failing workflow must not stop the others from being re-enabled
           while read -r id state path; do
             [ -n "$id" ] || continue
-            if gh api -X PUT "repos/$REPO/actions/workflows/$id/enable" >/dev/null; then
+            # retry so a transient API error doesn't open an issue
+            if gh api -X PUT "repos/$REPO/actions/workflows/$id/enable" >/dev/null \
+              || { sleep 10; gh api -X PUT "repos/$REPO/actions/workflows/$id/enable" >/dev/null; } \
+              || { sleep 30; gh api -X PUT "repos/$REPO/actions/workflows/$id/enable" >/dev/null; }; then
               echo "enabled $path (was $state)"
             else
               echo "- could not re-enable $path (was $state)" | tee -a "$PROBLEMS_FILE"
