@@ -109,7 +109,9 @@ resource "aws_iam_user_policy" "partial_db_dumps_reader" {
             ],
             "Resource": [
                 "arn:aws:s3:::${aws_s3_bucket.bucket["dfc-anyway-partial-db-dumps"].id}",
-                "arn:aws:s3:::${aws_s3_bucket.bucket["dfc-anyway-partial-db-dumps"].id}/*"
+                "arn:aws:s3:::${aws_s3_bucket.bucket["dfc-anyway-partial-db-dumps"].id}/*",
+                "arn:aws:s3:::${aws_s3_bucket.bucket["dfc2-anyway-partial-db-dumps"].id}",
+                "arn:aws:s3:::${aws_s3_bucket.bucket["dfc2-anyway-partial-db-dumps"].id}/*"
             ]
         }
     ]

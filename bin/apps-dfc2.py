@@ -73,7 +73,9 @@ def get_secret_value(value, key=None, app_name=None):
         return get_vault_kv_path(path)[key]
     elif value.startswith('server:'):
         _, path = value.split(":")
-        return ssh(f'sudo cat {path}', check_output=True).strip()
+        # ssh() uses `ssh -t`: from an interactive terminal the output comes back with \r\n line
+        # endings, which would corrupt multi-line values such as the Vault unseal keys
+        return ssh(f'sudo cat {path}', check_output=True).replace('\r', '').strip()
     else:
         return value
 
@@ -187,6 +189,12 @@ def deploy_app(app_name, *args):
 
 def deploy_all_apps():
     for app_name in os.listdir(f'./apps-{ENV_NAME}'):
+        with open(f'./apps-{ENV_NAME}/{app_name}/compose.yaml') as f:
+            if yaml.safe_load(f).get('x-skip-deploy-all'):
+                # stateful apps moved from the dfc server: only deploy them one by one,
+                # following docs/DECOMMISSION_DFC.md, never by accident with an empty data dir
+                print(f'Skipping {app_name} (x-skip-deploy-all), deploy it explicitly with deploy_app')
+                continue
         deploy_app(app_name)
 
 

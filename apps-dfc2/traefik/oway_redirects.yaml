@@ -1,0 +1,21 @@
+http:
+  routers:
+    oway-redirects:
+      rule: "Host(`www.oway.org.il`, `oway.org.il`)"
+      middlewares: [redirect-to-anyway]
+      service: dummy-service
+      tls:
+        certResolver: dfc
+
+  middlewares:
+    redirect-to-anyway:
+      redirectRegex:
+        regex: "(.*)"
+        replacement: "https://anyway.co.il"
+        permanent: true
+
+  services:
+    dummy-service:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1"

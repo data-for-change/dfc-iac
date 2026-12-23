@@ -37,6 +37,12 @@ variable "vault_approles" {
   ]
 }
 
+variable "extra_hostnames" {
+  type = list(string)
+  default = []
+  description = "extra CNAMEs in the infrastructure root domain pointing to this server, e.g. vault"
+}
+
 variable "aws_default_ssh_key_name" {
   type = string
   default = null

@@ -22,9 +22,11 @@ x-pre-deploy:
 x-on-file-change:
   - docker compose restart traefik
 
-#x-files:
-#  anyway_redirects.yaml:
-#    target: dynamic_conf/anyway_redirects.yaml
+# anyway.co.il itself is served by apps-dfc2/anyway; this only redirects oway.org.il,
+# used once its DNS points to dfc2 (see docs/DECOMMISSION_DFC.md)
+x-files:
+  oway_redirects.yaml:
+    target: dynamic_conf/oway_redirects.yaml
 
 x-secrets:
   files:
