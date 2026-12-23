@@ -43,6 +43,17 @@ variable "extra_hostnames" {
   description = "extra CNAMEs in the infrastructure root domain pointing to this server, e.g. vault"
 }
 
+variable "instance_type" {
+  type = string
+  default = "m6a.large"
+}
+
+variable "cpu_credits" {
+  type = string
+  default = "unlimited"
+  description = "only used for burstable (t*) instance types: unlimited or standard"
+}
+
 variable "aws_default_ssh_key_name" {
   type = string
   default = null
